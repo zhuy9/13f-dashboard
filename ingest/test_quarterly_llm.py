@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from quarterly_llm import ai_notes, facts_text
@@ -27,7 +29,9 @@ def _post(answer: dict, status: int = 200):
         post.calls.append(kwargs)
         if status != 200:
             return _Resp(status, {"type": "error", "error": {"type": "overloaded_error"}})
-        return _Resp(200, {"content": [{"type": "tool_use", "name": "write_notes", "input": answer}]})
+        return _Resp(
+            200, {"stop_reason": "end_turn", "content": [{"type": "thinking"}, {"type": "text", "text": json.dumps(answer)}]}
+        )
 
     post.calls = []
     return post
@@ -42,12 +46,22 @@ def key(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
 
 
-def test_a_valid_answer_passes_and_the_request_forces_the_tool(key, capsys):
+def test_a_valid_answer_passes_and_the_request_limits_notes_to_issue_sections(key, capsys):
     post = _post(GOOD)
     ai = ai_notes(ISSUE, CFG, None, post=post)
     assert (ai["headline"], ai["lede"], ai["notes"]) == (GOOD["headline"], GOOD["lede"], {"bought": GOOD["notes"]["bought"]})
     sent = post.calls[0]
-    assert sent["headers"]["x-api-key"] == KEY and sent["json"]["tool_choice"] == {"type": "tool", "name": "write_notes"}
+    assert sent["headers"]["x-api-key"] == KEY
+    body = sent["json"]
+    assert body["model"] == CFG["ai_model"] and body["max_tokens"] == CFG["ai_max_tokens"]
+    assert {"tools", "tool_choice", "thinking"}.isdisjoint(body)
+    output = body["output_config"]["format"]
+    assert output["type"] == "json_schema"
+    schema = output["schema"]
+    assert set(schema["required"]) == {"headline", "lede", "notes"}
+    notes = schema["properties"]["notes"]
+    assert schema["additionalProperties"] is notes["additionalProperties"] is False
+    assert notes["properties"] == {s["id"]: {"type": "string"} for s in ISSUE["sections"]}
     assert KEY not in capsys.readouterr().out
 
 
@@ -68,10 +82,11 @@ def test_a_failing_field_is_dropped_alone(key, headline):
     assert ai["headline"] is None and ai["lede"] == GOOD["lede"]
 
 
-def test_an_http_error_means_no_ai_and_prints_no_key(key, capsys):
-    assert ai_notes(ISSUE, CFG, None, post=_post(GOOD, status=529)) is None
+@pytest.mark.parametrize("status", [400, 429, 500, 529])
+def test_an_http_error_means_no_ai_and_prints_no_key(key, capsys, status):
+    assert ai_notes(ISSUE, CFG, None, post=_post(GOOD, status=status)) is None
     out = capsys.readouterr().out
-    assert "HTTP 529 overloaded_error" in out and KEY not in out
+    assert f"HTTP {status} overloaded_error" in out and KEY not in out
 
 
 def test_unchanged_facts_reuse_the_stored_notes_without_a_call(key):
@@ -91,3 +106,28 @@ def test_facts_text_leaves_out_free_text_and_outside_names():
     text = facts_text(ISSUE)
     assert "free text from the filer" not in text and "Some Filer LP" not in text
     assert "an outside filer" in text and "B73: 7 buying, 3 selling" in text
+
+
+@pytest.mark.parametrize("reason", ["refusal", "max_tokens", "pause_turn", None])
+def test_rejects_incomplete_answers_even_with_valid_json(key, reason):
+    data = {"stop_reason": reason, "content": [{"type": "text", "text": json.dumps(GOOD)}]}
+    assert ai_notes(ISSUE, CFG, None, post=lambda *a, **kw: _Resp(200, data)) is None
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        None,
+        {},
+        [],
+        [None],
+        [{"type": "text"}],
+        [{"type": "text", "text": "{"}],
+        [{"type": "text", "text": "[]"}],
+        [{"type": "text", "text": json.dumps(GOOD)}] * 2,
+        [{"type": "tool_use", "input": GOOD}],
+    ],
+)
+def test_malformed_responses_fall_back_to_templates(key, blocks):
+    data = {"stop_reason": "end_turn", "content": blocks}
+    assert ai_notes(ISSUE, CFG, None, post=lambda *a, **kw: _Resp(200, data)) is None

@@ -3,6 +3,7 @@ facts we hand it. Each field it returns is checked against those facts and dropp
 on any failure. A missing key or a failed call means template text only, never a failed run."""
 
 import hashlib
+import json
 import os
 import re
 from datetime import datetime, timezone
@@ -14,26 +15,13 @@ from enrich import _HTTP
 from quarterly_text import pct1, pp1
 
 API_URL = "https://api.anthropic.com/v1/messages"
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 MAX_CHARS = {"headline": 90, "lede": 400, "note": 240}
 SYSTEM = (
     "You write short, neutral summaries of SEC filing statistics for a public dashboard. Use only the "
     "facts given. Do not add numbers, companies, causes, opinions, predictions, or advice. Do not say "
     "why anyone traded. Do not use the word 'short'. Plain text only."
 )
-TOOL = {
-    "name": "write_notes",
-    "description": "Return a headline, a lede, and at most one note per section id, from the facts only.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "headline": {"type": "string"},
-            "lede": {"type": "string"},
-            "notes": {"type": "object", "additionalProperties": {"type": "string"}},
-        },
-        "required": ["headline", "lede", "notes"],
-    },
-}
 ALLOWED_CAPS = {"SEC", "ETF", "CEO", "CFO", "US", "AI", "Q1", "Q2", "Q3", "Q4"}
 BANNED = re.compile(
     r"\b(should|recommend\w*|advice|advis\w*|price target|guarantee\w*|will rise|will fall|undervalued"
@@ -98,24 +86,62 @@ def _check(value, reference: str, limit: int) -> Optional[str]:
     return value.strip()
 
 
-def _ask(post: Callable, key: str, cfg: dict, text: str) -> Optional[dict]:
+def notes_schema(section_ids: list[str]) -> dict:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "headline": {"type": "string"},
+            "lede": {"type": "string"},
+            "notes": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {name: {"type": "string"} for name in section_ids},
+            },
+        },
+        "required": ["headline", "lede", "notes"],
+    }
+
+
+def _completed_answer(data: dict) -> Optional[dict]:
+    blocks = data.get("content")
+    if data.get("stop_reason") != "end_turn" or not isinstance(blocks, list):
+        return None
+    texts = []
+    for block in blocks:
+        if not isinstance(block, dict):
+            return None
+        if block.get("type") == "text":
+            texts.append(block.get("text"))
+        elif block.get("type") not in ("thinking", "redacted_thinking"):
+            return None
+    if len(texts) != 1 or not isinstance(texts[0], str):
+        return None
+    answer = json.loads(texts[0])
+    return answer if isinstance(answer, dict) else None
+
+
+def _ask(post: Callable, key: str, cfg: dict, text: str, section_ids: list[str]) -> Optional[dict]:
     body = {
         "model": cfg["ai_model"],
         "max_tokens": cfg["ai_max_tokens"],
         "system": SYSTEM,
         "messages": [{"role": "user", "content": text}],
-        "tools": [TOOL],
-        "tool_choice": {"type": "tool", "name": TOOL["name"]},
+        "output_config": {"format": {"type": "json_schema", "schema": notes_schema(section_ids)}},
     }
     headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
     try:
         resp = post(API_URL, headers=headers, json=body, timeout=60)
         data = resp.json() if "json" in resp.headers.get("content-type", "") else {}
-        if resp.status_code != 200:
-            print(f"WARNING: AI notes skipped: HTTP {resp.status_code} {(data.get('error') or {}).get('type', '')}".rstrip())
+        if not isinstance(data, dict):
             return None
-        block = next((b for b in data.get("content", []) if b.get("type") == "tool_use"), None)
-        return block["input"] if block and isinstance(block.get("input"), dict) else None
+        if resp.status_code != 200:
+            error = data.get("error")
+            kind = error.get("type") if isinstance(error, dict) else None
+            suffix = f" {kind}" if isinstance(kind, str) and re.fullmatch(r"[a-z_]+_error", kind) and key not in kind else ""
+            print(f"WARNING: AI notes skipped: HTTP {resp.status_code}{suffix}")
+            return None
+        return _completed_answer(data)
     except (requests.RequestException, ValueError) as e:
         print(f"WARNING: AI notes skipped: {type(e).__name__}")  # the type only: never the request
         return None
@@ -132,11 +158,11 @@ def ai_notes(issue: dict, cfg: dict, stored: Optional[dict], post: Callable = _H
     if not key:
         print("AI notes: ANTHROPIC_API_KEY is not set; template text only.")
         return None
-    answer = _ask(post, key, cfg, text)
+    ids = [s["id"] for s in issue["sections"]]
+    answer = _ask(post, key, cfg, text, ids)
     if answer is None:
         return None
 
-    ids = {s["id"] for s in issue["sections"]}
     notes = answer["notes"] if isinstance(answer.get("notes"), dict) else {}
     checked = {k: _check(v, text, MAX_CHARS["note"]) for k, v in notes.items() if k in ids}
     ai = {

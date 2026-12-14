@@ -4,7 +4,9 @@
 
 A public dashboard of SEC 13F holdings for a tracked list of hedge fund managers (see `ingest/funds.json`), with signals derived across managers, stocks, sectors, and quarters.
 
-**Read `docs/PLAN.md` first.** Work one milestone at a time, in order. Do not start the next milestone until every acceptance-criteria box of the current one is checked. `docs/ARCHITECTURE.md` has diagrams of the system and the data pipeline.
+Read the navigation index in `docs/PLAN.md` first. Check milestone status and open acceptance criteria, then read the relevant contracts, milestone and verification sections before editing. Work one milestone at a time, in order. Complete every acceptance criterion before starting the next milestone.
+
+See `docs/ARCHITECTURE.md` for pipeline diagrams and `docs/METHODOLOGY.md` for published definitions.
 
 ## Stack
 

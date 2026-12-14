@@ -10,6 +10,22 @@
 > Every milestone has numbered tasks and a checkbox list of acceptance criteria (AC). A milestone is done only when every AC box is checked.
 > Definitions and standing limitations live in [METHODOLOGY.md](METHODOLOGY.md), not here. This file is implementation history.
 
+## Navigation
+
+Find outstanding acceptance criteria with `rg -n '^- \[ \]' docs/PLAN.md`.
+Check the surrounding milestone's status and prerequisites. Locate headings with
+`rg -n '^#{2,4} ' docs/PLAN.md` and read the sections relevant to the task.
+
+| Task | Sections |
+|---|---|
+| Holdings and signals | Contracts A–I |
+| Ownership and insider filings | J (13D/13G), K (Form 4) |
+| Copyability | L |
+| Quarterly issues | M and Milestone 20 |
+| Storage and browser data | Firestore documents |
+| Credentials and workflows | Secrets and public-repo safety, Manual setup |
+| Validation | Milestone acceptance criteria and Verification (end to end) |
+
 ## Context
 
 Build a public web dashboard of SEC Form 13F holdings for a tracked list of well-known conviction managers (see `ingest/funds.json`).

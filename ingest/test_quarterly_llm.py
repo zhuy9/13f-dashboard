@@ -151,3 +151,16 @@ def test_bound_claims_and_section_scope(key, section, valid, invalid):
     assert ai["notes"] == {} and ai["lede"] == GOOD["lede"]
     if section != "sold":
         assert ai["headline"] is None
+
+
+def test_prompt_limits_follow_validator_and_version_invalidates_cache(key, monkeypatch):
+    import quarterly_llm
+
+    post = _post(GOOD)
+    stored = ai_notes(ISSUE, CFG, None, post=post)
+    system = post.calls[0]["json"]["system"]
+    for field, limit in quarterly_llm.MAX_CHARS.items():
+        assert f"{field} {limit}" in system
+    monkeypatch.setattr(quarterly_llm, "PROMPT_VERSION", "future-version")
+    refreshed = ai_notes(ISSUE, CFG, stored, post=post)
+    assert len(post.calls) == 2 and refreshed["factsHash"] != stored["factsHash"]

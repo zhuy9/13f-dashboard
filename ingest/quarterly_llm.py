@@ -15,12 +15,16 @@ from enrich import _HTTP
 from quarterly_text import pct1, pp1
 
 API_URL = "https://api.anthropic.com/v1/messages"
-PROMPT_VERSION = "3"
+PROMPT_VERSION = "4"
 MAX_CHARS = {"headline": 90, "lede": 400, "note": 240}
 SYSTEM = (
-    "You write short, neutral summaries of SEC filing statistics for a public dashboard. Use only the "
-    "facts given. Do not add numbers, companies, causes, opinions, predictions, or advice. Do not say "
-    "why anyone traded. Do not use the word 'short'. Plain text only."
+    "Write a neutral SEC filing digest in plain text using only the supplied facts. "
+    "Select complete sentences or compact row lines verbatim, without labels or bullets. "
+    "Use the supplied headline or a single fact as headline. Choose complementary facts for the lede. "
+    "For each optional note use only its own section. Omit unsupported notes. "
+    "Preserve entities, counts, signs, units, roles, periods and missing data. "
+    "Exclude causes, motives, opinions, predictions, advice and the word 'short'. "
+    f"Character limits: headline {MAX_CHARS['headline']}, lede {MAX_CHARS['lede']}, note {MAX_CHARS['note']}."
 )
 ALLOWED_CAPS = {"SEC", "ETF", "CEO", "CFO", "US", "AI", "Q1", "Q2", "Q3", "Q4"}
 BANNED = re.compile(

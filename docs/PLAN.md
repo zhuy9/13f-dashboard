@@ -2456,10 +2456,10 @@ Tasks
      keys are limited to current section IDs. Close both objects to additional properties.
      Use `enrich._HTTP` with a 60 s timeout. Require `end_turn` and one JSON text block.
      Ignore thinking blocks. Fall back to templates on refusal, truncation or malformed responses.
-   - System prompt constant: "You write short, neutral summaries of SEC filing statistics for a
-     public dashboard. Use only the facts given. Do not add numbers, companies, causes, opinions,
-     predictions, or advice. Do not say why anyone traded. Do not use the word 'short'. Plain text
-     only."
+   - `quarterly_llm.SYSTEM` defines the wording. Select neutral plain-text statements from
+     the supplied facts, respecting section boundaries and the validator's character limits.
+     Exclude new facts, causes, motives, opinions, predictions, advice and the banned word.
+     Bump `PROMPT_VERSION` when the prompt, response contract or validation behavior changes.
    - The key: `os.environ.get("ANTHROPIC_API_KEY")`. Never printed, never in a URL. On a failed
      call print only the HTTP status and the API error type.
    - Validator, field by field, fail-closed (a failing field is dropped, never repaired):

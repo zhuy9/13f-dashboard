@@ -8,6 +8,13 @@ Read the navigation index in `docs/PLAN.md` first. Check milestone status and op
 
 See `docs/ARCHITECTURE.md` for pipeline diagrams and `docs/METHODOLOGY.md` for published definitions.
 
+## Search
+
+Start with source files. For routine searches use
+`rg -g '!package-lock.json' -g '!**/fixtures/*.json' -g '!docs/screenshots/**' PATTERN`.
+Read lockfiles for dependency resolution. For subset parity start with
+`ingest/test_subset_fixture.py` and `web/src/subsetSignals.test.ts`, then inspect the relevant fixture rows.
+
 ## Stack
 
 - Ingest: Python 3.12, edgartools, pandas, firebase-admin, google-cloud-storage, security-master (ticker, issuer and sector by FIGI; a PyPI release pinned in `ingest/requirements.txt`).

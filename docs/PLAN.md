@@ -337,7 +337,7 @@ authoritative; edgartools' own `Transaction Type` label is not (it reports code 
 | code | `kind` | Must never be presented as |
 |---|---|---|
 | `P` | `BUY` | — this is the only real open-market purchase |
-| `S` | `SELL` | a discretionary sale, unless `aff10b5_one` is false |
+| `S` | `SELL` | a discretionary sale when the checkbox is true or unstated |
 | `A` | `AWARD` | a purchase — it is a grant, the insider paid nothing |
 | `M`, `X` | `EXERCISE` | a purchase |
 | `F` | `TAX` | a sale — these are shares withheld to pay withholding tax |
@@ -347,9 +347,8 @@ authoritative; edgartools' own `Transaction Type` label is not (it reports code 
 | anything else (`J K L U V W Z I E H O`) | `OTHER` | anything |
 
 - `is_open_market = code in {"P", "S"}`. `is_planned = aff10b5_one is True`.
-- `is_discretionary_sale = code == "S" and aff10b5_one is not True`. Note `is not True`: the flag is
-  `None` on filings that predate or omit the checkbox, and unknown is not the same as discretionary
-  — surface it as "not stated", never as a discretionary sale.
+- `is_discretionary_sale = code == "S" and aff10b5_one is False`. An absent checkbox
+  (`None`) means "not stated" and belongs to neither sale category.
 - `role` from the three booleans: `"Officer"` (append `officer_title` when present), `"Director"`,
   `"10% Owner"`, joined by `", "` in that order; `"Other"` when none is set.
 - `first_buy_in_window`: `True` when `kind == BUY` and this owner has no earlier `BUY` on this

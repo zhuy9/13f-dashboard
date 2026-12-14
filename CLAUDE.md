@@ -118,14 +118,20 @@ This repository is PUBLIC.
 - `Form4.parse_xml(xml)` returns the `Form4` object. `Form4.from_xml(xml)` is broken and raises `TypeError`. Always call `parse_xml`.
 - The SEC transaction `code` is authoritative; `to_dataframe()`'s `Transaction Type` column is not (it labels code `A` as `Derivative_Purchase`). Classify on `code`, never on that label.
 - `P` = `BUY`, the only real open-market purchase.
-- `S` = `SELL` — a discretionary sale unless `aff10b5_one` is `True` (then it is a planned Rule 10b5-1 sale). `aff10b5_one is None` means "not stated", never treat it as discretionary.
+- `S` = `SELL`. Classify by `aff10b5_one` using the table below.
 - `A` = `AWARD`, a grant. Never a purchase.
 - `M`, `X` = `EXERCISE`. Never a purchase.
 - `F` = `TAX`, shares withheld to pay withholding tax. Never a sale.
 - `G` = `GIFT`. Never a sale.
 - The insider universe comes from `meta/holder_counts`. If that document is absent, the pipeline stops with an error — it never falls back to a universe-wide fetch.
-- Never sum planned (`aff10b5_one is True`) and discretionary (`aff10b5_one is not True`) sales into one number; they are tracked and reported apart.
+- Report planned and discretionary totals separately. Never sum them.
 - A joint Form 4 lists several reporting owners (a fund, its GP, the people behind it), and the log holds each transaction once per owner. Count buyers and sellers by `filer_group`; sum and list `is_primary` rows only. Person docs keep every row.
+
+| Sale checkbox | Classification |
+|---|---|
+| `True` | Planned (Rule 10b5-1) |
+| `False` | Discretionary |
+| `None` | Not stated, neither category |
 
 ## Quarterly issue gotchas
 

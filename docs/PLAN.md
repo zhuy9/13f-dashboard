@@ -2424,7 +2424,7 @@ Acceptance criteria
 Verification (2026-11-18, live site, headless Edge through the DevTools protocol with 375 px mobile emulation; plain `--window-size` cannot go below about 492 px): both URLs read `quarterly/index` and `quarterly/2026-09-30` (plus the site banner's `meta/latest`); `/quarterly/2020-03-31` shows "No issue for this quarter."; with the index read answered as missing, "No issue yet."; `scrollWidth` equals the 375 px viewport, and wide tables scroll inside their own box.
 
 #### Milestone 20.5 — AI notes (`quarterly_llm.py`), optional
-Status: code done 5aa9985; the first real call waits on the user's ANTHROPIC_API_KEY. The request shape follows the Messages API as known on 2026-11-18; it was not re-checked against live docs.
+Status: code done 5aa9985; the first real call waits on the user's ANTHROPIC_API_KEY. The original forced tool request is incompatible with Fable 5.1. The revised contract below requires structured output.
 
 Tasks
 1. Before writing code, check the request shape below against the current Anthropic API docs.
@@ -2440,10 +2440,12 @@ Tasks
    - The call: `POST https://api.anthropic.com/v1/messages` (a code constant); headers
      `x-api-key`, `anthropic-version: 2023-06-01`, `content-type: application/json`; body
      `model` and `max_tokens` from config, a `system` prompt constant, one user message with
-     `facts_text`, one tool `write_notes` with input schema `{headline: string, lede: string,
-     notes: {sectionId: string}}`, and `tool_choice: {"type": "tool", "name": "write_notes"}`.
-     No extended thinking. 60 s timeout. Send it through the retrying session `enrich._HTTP`.
-     Read the `tool_use` block's `input`.
+     `facts_text` and [structured JSON output](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)
+     via `output_config.format`. Use the model's default thinking behavior. Fable 5.1 rejects forced
+     tool selection. Require headline and lede strings and a notes object whose optional string
+     keys are limited to current section IDs. Close both objects to additional properties.
+     Use `enrich._HTTP` with a 60 s timeout. Require `end_turn` and one JSON text block.
+     Ignore thinking blocks. Fall back to templates on refusal, truncation or malformed responses.
    - System prompt constant: "You write short, neutral summaries of SEC filing statistics for a
      public dashboard. Use only the facts given. Do not add numbers, companies, causes, opinions,
      predictions, or advice. Do not say why anyone traded. Do not use the word 'short'. Plain text
@@ -2467,7 +2469,9 @@ Tasks
    A missing key or a failed call never fails the run (exit 0, template only).
 4. `ingest.yml`: `ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}` on the "Build quarterly
    issue" step only. `ingest/.env.example`: `ANTHROPIC_API_KEY=`.
-5. `ingest/test_quarterly_llm.py` with a fake `post` (no network): a valid answer passes; an
+5. `ingest/test_quarterly_llm.py` with a fake `post` (no network): assert the closed schema
+   and absence of forced tools. Test completed JSON, refusal, truncation and malformed responses.
+   A valid answer passes; an
    invented number, an unknown ticker, markup, a URL, a banned phrase and an over-length field
    are each dropped alone; an HTTP error → `ai` None; an unchanged hash → no call; a missing key
    → no call; `facts_text` holds no `purpose` text and no outside investor name.

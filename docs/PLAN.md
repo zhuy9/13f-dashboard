@@ -1,14 +1,9 @@
 # Consensus Sheet — Implementation Plan (MVP)
 
-> Planning + documentation: the planning model. Development: a cheaper model, one milestone at a time.
-> This file is the single source of truth for the dev model.
->
-> **Three documents, three jobs.** [README.md](../README.md) is for people using or self-hosting the
-> site. [METHODOLOGY.md](METHODOLOGY.md) defines every number and lists what it does not cover.
-> This file is implementation history and outstanding work — it is not where a user should have
-> to look for a definition.
-> Every milestone has numbered tasks and a checkbox list of acceptance criteria (AC). A milestone is done only when every AC box is checked.
-> Definitions and standing limitations live in [METHODOLOGY.md](METHODOLOGY.md), not here. This file is implementation history.
+> Implementation contract and milestone history. Complete milestones in order and verify
+> every acceptance criterion before advancing.
+> [README.md](../README.md) covers use and self-hosting.
+> [METHODOLOGY.md](METHODOLOGY.md) defines published numbers and their limitations.
 
 ## Navigation
 

@@ -2464,9 +2464,12 @@ Tasks
      call print only the HTTP status and the API error type.
    - Validator, field by field, fail-closed (a failing field is dropped, never repaired):
      plain text only (no `<`, `>`, URL, backtick or markdown link); length caps (headline ≤ 90,
-     lede ≤ 400, note ≤ 240 chars; code constants); every number token
-     (`(?<![A-Za-z0-9.])\d[\d,]*(?:\.\d+)?(?![A-Za-z])`, commas stripped) must appear in
-     `facts_text`; every caps token (`\b[A-Z][A-Z0-9.\-]{1,6}\b`) must be an issue symbol, an
+     lede ≤ 400, note ≤ 240 chars; code constants). Check whole
+     statements against the issue for headline/lede and only the corresponding section for a note.
+     Accept source sentences, compact row lines and supported paraphrases of coverage and manager
+     counts. Keep signs, units, symbols, buyer/seller roles, windows and missing-data wording bound
+     to the same fact. Ignore terminal sentence punctuation and thousands separators in comparisons.
+     Every caps token (`\b[A-Z][A-Z0-9.\-]{1,6}\b`) must be an issue symbol, an
      all-caps roster short, or in the allow-list `SEC, ETF, CEO, CFO, US, AI, Q1, Q2, Q3, Q4`;
      no banned phrase (`should`, `recommend`, `advice`, `advise`, `price target`, `guarantee`,
      `will rise`, `will fall`, `undervalued`, `overvalued`, `bullish`, `bearish`, `\bshort\b`,

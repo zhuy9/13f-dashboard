@@ -15,7 +15,7 @@ from enrich import _HTTP
 from quarterly_text import pct1, pp1
 
 API_URL = "https://api.anthropic.com/v1/messages"
-PROMPT_VERSION = "2"
+PROMPT_VERSION = "3"
 MAX_CHARS = {"headline": 90, "lede": 400, "note": 240}
 SYSTEM = (
     "You write short, neutral summaries of SEC filing statistics for a public dashboard. Use only the "
@@ -28,7 +28,7 @@ BANNED = re.compile(
     r"|overvalued|bullish|bearish|short|because|due to)\b",
     re.IGNORECASE,
 )
-NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?!\w)")
+THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}\b)")
 CAPS = re.compile(r"\b[A-Z][A-Z0-9.\-]{1,6}\b")
 MARKUP = re.compile(r"[<>`]|https?://|www\.|\]\(")
 _WINDOW = {"quarter": "during the quarter", "since": "since it ended"}
@@ -69,19 +69,36 @@ def facts_text(issue: dict) -> str:
     return "\n".join(lines)
 
 
-def _numbers(text: str) -> set[str]:
-    return {n.replace(",", "") for n in NUMBER.findall(text)}
+def _claims(text: str) -> list[str]:
+    """Compare complete statements so a count cannot migrate between symbols, roles or windows."""
+    return re.split(r"\.\s+", THOUSANDS.sub("", text.strip().removesuffix(".")))
 
 
-def _check(value, reference: str, limit: int) -> Optional[str]:
-    """The field as given when it passes every check, else None."""
+def _section_claims(section: dict) -> set[str]:
+    name = section["id"]
+    claims = set(_claims(section["summary"]))
+    for index, row in enumerate(section["rows"]):
+        claims.add(_row_line(name, row))
+        if name in ("bought", "sold", "split"):
+            symbol, buyers, sellers = row["symbol"], row["buyers"], row["sellers"]
+            claims.add(f"{symbol}: {buyers} buyers, {sellers} sellers")
+            claims.add(f"{symbol} had {buyers} buyers and {sellers} sellers")
+            claims.add(f"{buyers} managers bought or added {symbol}, {sellers} trimmed or sold")
+            if index == 0 and name in ("bought", "sold"):
+                side, count = ("buying", buyers) if name == "bought" else ("selling", sellers)
+                claims.add(f"{symbol} led with {count} managers {side}")
+    return claims
+
+
+def _check(value: object, claims: set[str], limit: int) -> Optional[str]:
+    """Drop the entire field if even one statement lacks support."""
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         return None
     if MARKUP.search(value) or BANNED.search(value):
         return None
-    if not _numbers(value) <= _numbers(reference):
+    if not set(_claims(value)) <= claims:
         return None
-    if not set(CAPS.findall(value)) <= set(CAPS.findall(reference)) | ALLOWED_CAPS:
+    if not set(CAPS.findall(value)) <= set(CAPS.findall(" ".join(claims))) | ALLOWED_CAPS:
         return None
     return value.strip()
 
@@ -164,13 +181,16 @@ def ai_notes(issue: dict, cfg: dict, stored: Optional[dict], post: Callable = _H
         return None
 
     notes = answer["notes"] if isinstance(answer.get("notes"), dict) else {}
-    checked = {k: _check(v, text, MAX_CHARS["note"]) for k, v in notes.items() if k in ids}
+    sections = {s["id"]: _section_claims(s) for s in issue["sections"]}
+    claims = set(_claims(issue["headline"]) + _claims(issue["lede"])).union(*sections.values())
+    claims.update(_claims(issue["lede"].replace("managers have filed", "managers filed")))
+    checked = {k: _check(v, sections[k], MAX_CHARS["note"]) for k, v in notes.items() if k in sections}
     ai = {
         "model": cfg["ai_model"],
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "factsHash": digest,
-        "headline": _check(answer.get("headline"), text, MAX_CHARS["headline"]),
-        "lede": _check(answer.get("lede"), text, MAX_CHARS["lede"]),
+        "headline": _check(answer.get("headline"), claims, MAX_CHARS["headline"]),
+        "lede": _check(answer.get("lede"), claims, MAX_CHARS["lede"]),
         "notes": {k: v for k, v in checked.items() if v},
     }
     kept = len(ai["notes"]) + bool(ai["headline"]) + bool(ai["lede"])

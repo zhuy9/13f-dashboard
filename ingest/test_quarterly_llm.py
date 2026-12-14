@@ -131,3 +131,23 @@ def test_rejects_incomplete_answers_even_with_valid_json(key, reason):
 def test_malformed_responses_fall_back_to_templates(key, blocks):
     data = {"stop_reason": "end_turn", "content": blocks}
     assert ai_notes(ISSUE, CFG, None, post=lambda *a, **kw: _Resp(200, data)) is None
+
+
+@pytest.mark.parametrize(
+    ("section", "valid", "invalid"),
+    [
+        ("sectors", "Energy: -1.0 pts", "Energy: +1.0 pts"),
+        ("new_positions", "M1 opened B51 at 5.0%", "M1 opened B51 at 5.0 pts"),
+        ("bought", "B73: 7 buyers, 3 sellers", "B73: 3 buyers, 7 sellers"),
+        ("bought", "B51: 5 buying, 1 selling", "B51: 7 buying, 3 selling"),
+        ("sold", "L15: 1 buying, 5 selling", "B73: 7 buying, 3 selling"),
+    ],
+)
+def test_bound_claims_and_section_scope(key, section, valid, invalid):
+    accepted = ai_notes(ISSUE, CFG, None, post=_post({"notes": {section: valid}}))
+    assert accepted["notes"] == {section: valid}
+    answer = {**GOOD, "headline": invalid, "notes": {section: invalid}}
+    ai = ai_notes(ISSUE, CFG, None, post=_post(answer))
+    assert ai["notes"] == {} and ai["lede"] == GOOD["lede"]
+    if section != "sold":
+        assert ai["headline"] is None

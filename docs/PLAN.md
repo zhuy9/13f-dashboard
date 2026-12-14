@@ -2488,6 +2488,11 @@ Tasks
    invented number, an unknown ticker, markup, a URL, a banned phrase and an over-length field
    are each dropped alone; an HTTP error → `ai` None; an unchanged hash → no call; a missing key
    → no call; `facts_text` holds no `purpose` text and no outside investor name.
+   Run `python -m pytest -q test_quarterly_evals.py test_quarterly_llm.py` from `ingest/` before
+   changing models or prompts. Every synthetic rejection and acceptance case must pass. The
+   offline suite checks the integration and validator. For an approved live comparison, record
+   model, prompt version, completion and field acceptance rates, latency and token usage on
+   the same sanitized inputs. Do not log request bodies or credentials.
 6. Commit `feat: optional AI notes for the quarterly issue`.
 
 Acceptance criteria

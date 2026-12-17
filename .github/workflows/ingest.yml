@@ -22,15 +22,30 @@ on:
         default: none
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency: ingest
 
 jobs:
-  ingest:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ingest
+        with:
+          test: "true"
+
+  ingest:
+    needs: test
+    outputs:
+      marker: ${{ steps.marker.outputs.data }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-ingest
         with:
@@ -52,12 +67,34 @@ jobs:
           if [ -n "$REFRESH" ]; then args+=(--refresh "$REFRESH"); fi
           python ingest/ingest.py "${args[@]}"
 
+      - name: Pass the keepalive marker to the write job
+        id: marker
+        if: github.event.inputs.dry_run != 'true'
+        run: echo "data=$(base64 -w0 data/last_ingest.json)" >> "$GITHUB_OUTPUT"
+
+      # No status function in `if:`, so the implicit success() still skips this after a failure.
+      - name: Build quarterly issue
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          GCS_BUCKET: ${{ vars.GCS_BUCKET }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python ingest/quarterly.py
+
+  keepalive:
+    needs: ingest
+    # Preserve a successful ingest marker even if the quarterly build failed.
+    if: ${{ !cancelled() && needs.ingest.outputs.marker != '' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
       - name: Commit keepalive marker
+        env:
+          MARKER: ${{ needs.ingest.outputs.marker }}
         run: |
-          if [ ! -f data/last_ingest.json ]; then
-            echo "No data/last_ingest.json written (dry run); skipping commit."
-            exit 0
-          fi
+          printf '%s' "$MARKER" | base64 --decode > data/last_ingest.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data/last_ingest.json
@@ -71,12 +108,3 @@ jobs:
           # job whose real work already succeeded. The marker only has to land eventually.
           git pull --rebase
           git push
-
-      # No status function in `if:`, so the implicit success() still skips this after a failure.
-      - name: Build quarterly issue
-        if: ${{ github.event.inputs.dry_run != 'true' }}
-        env:
-          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
-          GCS_BUCKET: ${{ vars.GCS_BUCKET }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: python ingest/quarterly.py

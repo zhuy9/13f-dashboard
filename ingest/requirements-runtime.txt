@@ -1,0 +1,8 @@
+edgartools==5.62.0
+pandas==3.0.6
+pyarrow==26.0.0
+requests==2.34.2
+firebase-admin==7.7.0
+google-cloud-storage==3.17.1
+python-dotenv==1.2.4
+security-master==0.1.1

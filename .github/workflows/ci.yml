@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "ingest/**"
+      - ".github/actions/setup-ingest/**"
       # test_subset_fixture.py compares this file against what the Python derives.
       - "web/src/fixtures/**"
       - ".github/workflows/ci.yml"
@@ -21,17 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
-          cache: pip
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ingest
+        with:
+          test: "true"
 
-      - run: pip install -r ingest/requirements.txt
-
-      - name: Lint and test
+      - name: Lint
         working-directory: ingest
         run: |
           ruff check .
           ruff format --check .
-          python -m pytest -q

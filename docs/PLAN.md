@@ -544,6 +544,19 @@ parquet/insider_transactions.parquet    # Milestone 17: single all-time file = t
 
 The repo is PUBLIC. Follow exactly.
 
+The three scheduled pipelines run pytest in a separate read-only job. Each runtime
+job installs only the hashed runtime wheels in a fresh Python 3.12 environment.
+Only the keepalive job has repository write access. It receives the JSON marker
+as a base64 job output and never installs ingest dependencies.
+
+For dependency updates, edit the direct pins in `ingest/requirements-runtime.txt`
+or `ingest/requirements-tools.txt`. Local `requirements.txt` includes both.
+From the repo root, rerun the uv commands in the headers of
+`ingest/requirements-linux.lock` then `ingest/tools-linux.lock` (uv is only
+used to regenerate locks). Use `--upgrade-package NAME` for a transitive update.
+Review changed versions and hashes before committing both locks with the pins.
+CI installs the locks alongside the direct pins so conflicting versions fail.
+
 | Name | Kind | Where | Why |
 |---|---|---|---|
 | `FIREBASE_SERVICE_ACCOUNT` | **secret** | GitHub Actions secret | Service-account JSON. Writes Firestore + GCS, deploys Hosting. |

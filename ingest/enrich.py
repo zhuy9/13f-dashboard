@@ -17,6 +17,7 @@ import security_master as sm
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from public_symbols import fallback_symbol
 from store import commit_in_batches
 
 OPENFIGI_URL = "https://api.openfigi.com/v3/mapping"
@@ -180,10 +181,15 @@ def cik_to_ticker() -> dict[str, str]:
     return out
 
 
-def attach(df: pd.DataFrame, securities: dict[str, dict]) -> pd.DataFrame:
+def attach(df: pd.DataFrame, securities: dict[str, dict], key: bytes) -> pd.DataFrame:
     """Add ticker, sector, symbol columns from the securities cache."""
     out = df.copy()
     out["ticker"] = out["cusip"].map(lambda c: securities.get(c, {}).get("ticker"))
     out["sector"] = out["cusip"].map(lambda c: securities.get(c, {}).get("sector", "Unknown"))
-    out["symbol"] = out["ticker"].where(out["ticker"].notna(), "_" + out["cusip"])
+    # A cached ticker hint can itself be the identifier.
+    ticker = out["ticker"].astype("string").str.strip().str.upper()
+    missing = ticker.isna() | (ticker == "") | (ticker == out["cusip"]) | (ticker == "_" + out["cusip"])
+    out.loc[missing, "ticker"] = None
+    out["symbol"] = out["ticker"].copy()
+    out.loc[missing, "symbol"] = out.loc[missing, "cusip"].map(lambda c: fallback_symbol(c, key))
     return out

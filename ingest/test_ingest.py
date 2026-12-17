@@ -98,7 +98,8 @@ def test_dry_run_mutates_no_remote_state_and_writes_no_keepalive_marker(monkeypa
             holdings, {}, {("1336528", "2026-06-30", "0001-26-1"): b"<x/>"}, pd.DataFrame(columns=m.FILING_COLUMNS), []
         ),
     )
-    monkeypatch.setattr(m, "attach", lambda base, securities: base)
+    monkeypatch.setattr(m, "symbol_key", lambda db, persist: bytes(32))
+    monkeypatch.setattr(m, "attach", lambda base, securities, key: base)
     monkeypatch.setattr(
         m,
         "derive_all",

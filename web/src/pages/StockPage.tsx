@@ -68,7 +68,7 @@ export function StockPage() {
           {sector !== 'Unknown' && <p className="text-sm text-ink-muted">{sector}</p>}
           {unresolved && (
             <p className="mt-1 text-sm text-ink-muted">
-              No ticker matched this filing ({symbol}). The company is usually delisted or acquired.
+              No ticker matched this filing. The company is usually delisted or acquired.
             </p>
           )}
         </div>

@@ -151,11 +151,18 @@ Browser: one Firestore read per page (signals/{period}, manager_quarters/{cik}_{
 cik, short, period (YYYY-MM-DD quarter end), filed_at, cusip, symbol, ticker|null, name, sector, cls,
 value (int $), shares (int), put_call ("PUT"|"CALL"|null)
 ```
-- `symbol` = `ticker` when known, else `"_" + cusip`. Used as the stock key and as the Firestore doc id.
+- `symbol` = `ticker` when known, else an opaque `_SEC` symbol. Used as the stock key and as the Firestore doc id.
 - Duplicate (cik, period, cusip, put_call) rows are summed (13F splits positions across sub-managers).
 - `total_value(cik, period)` = sum of `value` over all rows of that filing (equity + options), matching the 13F cover total.
 - `periods` = sorted distinct periods in the window. `prev_period(p)` = the previous element; a manager with no filing at `prev_period` gets `prev_weight = null` and `status = null` for that quarter.
 - Equity signals use `put_call is null` rows only. Options rows feed only `options_exposure`.
+
+An unresolved security uses `_SEC` followed by 24 uppercase hex characters of
+HMAC-SHA256 over its CUSIP. Both pipelines share a random 32-byte key in
+admin-only `private/symbol_key`. Keep it stable across refreshes and restores.
+Dry runs use an ephemeral key if missing. Missing CUSIPs retain the existing
+issuer fallback. The ownership log migrates legacy symbols before publication.
+New 13F snapshots use `v2-` plus a UUID hex string to distinguish legacy data.
 
 ### A. `manager_quarter_summary` — per (cik, period, symbol), equity only
 ```
@@ -259,7 +266,7 @@ investor_name (str), issuer_cik (10-digit str), issuer_name (str), cusip (str), 
 shares (int|null), pct (float|null; percent of class, e.g. 7.4), purpose (str|null; 13D Item 4, truncated to purpose_max_chars),
 prev_accession (str|null; from the XML header, display only), url (str)
 ```
-- `symbol` = `ticker` when known, else `"_" + cusip` (same rule as `holdings`).
+- `symbol` = `ticker` when known, else an opaque `_SEC` symbol (same rule as `holdings`).
 - `pct` / `shares` = edgartools `total_percent` / `total_shares` (max over reporting persons — nested entities each report the same aggregate, so a sum would double-count). `0.0` with zero reporting persons → `null`.
 - A filing whose XML is not structured (`has_structured_data == False`, i.e. `xml()` returned nothing) is **not persisted**; it is retried while inside the `refetch_overlap_days` window. `# ponytail: after that it is lost; a --since rerun recovers it.`
 
@@ -527,7 +534,7 @@ unprefixed pre-snapshot paths (removed 2026-09-25, see "Legacy stock latest").
 
 J event row (camelCase): `accession, form, isAmendment, amendmentNo, filedAt, eventDate, investorCik, investorName, short, isRoster, isActivist, issuerCik, issuerName, symbol, sector, shares, pct, prevPct, changePp, event, priority, purpose, url, holders13f`. `holders13f` is the one field that joins the two pipelines: `ingest.py` writes `meta/holder_counts` from C at its latest period, `ownership.py` reads that doc once per run and passes the map into `ownership_derive.events`, which stays pure. It is a count as of the last 13F quarter, always older than the filing it sits beside; `null` means the map was missing (the ownership pipeline ran before ingest ever did), which is not the same as `0`. J stake row: `investorCik, investorName, short, isRoster, isActivist, issuerCik, issuerName, symbol, sector, form, pct, shares, changePp, event, filedAt, accession, url`. `ownership_issuers` ids use `quote(symbol, safe='')` / `encodeURIComponent`, like `stocks/`. Each run rewrites `ownership/feed` and **only** the issuer/investor docs touched by that run's new filings (Firestore free tier: 20K writes/day); `--rebuild` rewrites all.
 
-Every doc stays far under 1 MB (largest: `ownership/feed` ≈ 200 KB, `signals` ≈ 100 KB, `meta/symbols` ≈ 110 KB). `symbols` lives in its own doc because `meta/latest` is read by every page and the symbol list is ~95% of its bytes, while only the search box needs it; `manager_quarter_summary` carries `sector` per row so the treemap does not need the list either. Rules: public read of the browser-read collections above, no client write. `securities/` is not public: CUSIPs are licensed by CUSIP Global Services, which forbids redistributing them, so a world-readable CUSIP→ticker table is exactly what we may not publish. A new top-level collection the browser reads must be added to the `firestore.rules` allow-list, or its page gets permission-denied.
+Every doc stays far under 1 MB (largest: `ownership/feed` ≈ 200 KB, `signals` ≈ 100 KB, `meta/symbols` ≈ 110 KB). `symbols` lives in its own doc because `meta/latest` is read by every page and the symbol list is ~95% of its bytes, while only the search box needs it; `manager_quarter_summary` carries `sector` per row so the treemap does not need the list either. Rules: public get on browser paths only, no listing or client writes. App Check uses the optional public `VITE_RECAPTCHA_ENTERPRISE_SITE_KEY` before Firestore initialization. `securities/` is not public: CUSIPs are licensed by CUSIP Global Services, which forbids redistributing them, so a world-readable CUSIP→ticker table is exactly what we may not publish. A new top-level collection the browser reads must be added to the `firestore.rules` allow-list, or its page gets permission-denied.
 
 ### GCS layout (when `GCS_BUCKET` is set; required for the ownership pipeline)
 ```
@@ -599,13 +606,25 @@ __pycache__/
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Public read for exactly what web/src/data.ts fetches. Anything else -- notably the
-    // CUSIP-keyed securities/ cache, whose CUSIPs are not ours to redistribute -- is
-    // ingest-only: the admin SDK bypasses these rules. No client writes anywhere.
-    match /{coll}/{rest=**} {
-      allow read: if coll in ['meta', 'datasets', 'ownership', 'ownership_issuers',
-                              'ownership_investors', 'insider', 'insider_issuers', 'insider_people',
-                              'quarterly'];
+    // Only single-document reads used by web/src/data.ts. No lists or client writes.
+    // The Admin SDK alone reads securities/, private/ and dataset holder counts.
+    match /meta/latest {
+      allow get: if true;
+    }
+    match /datasets/{snapshot}/{collection}/{id} {
+      // Older snapshots can contain raw CUSIP fallback symbols.
+      allow get: if snapshot.matches('v2-[a-f0-9]{32}') &&
+        ((collection == 'meta' && id == 'symbols') ||
+         collection in ['managers', 'manager_quarters', 'stocks', 'stock_quarters', 'signals']);
+    }
+    match /ownership_issuers/{symbol} {
+      allow get: if !symbol.matches('_.*') || symbol.matches('_SEC[A-F0-9]{24}') ||
+        symbol.matches('_ISSUER[0-9-]{10,20}');
+    }
+    match /{collection}/{id} {
+      allow get: if (collection == 'ownership' && id == 'feed') ||
+        (collection == 'insider' && id in ['feed', 'clusters']) ||
+        collection in ['ownership_investors', 'insider_issuers', 'insider_people', 'quarterly'];
     }
   }
 }
@@ -725,7 +744,7 @@ Tasks
    - `sec_ticker_to_cik(identity)`: GET `https://www.sec.gov/files/company_tickers.json`, `User-Agent: <identity>`; `TICKER → 10-digit CIK`.
    - `sec_sic(cik10, identity)`: GET `https://data.sec.gov/submissions/CIK{cik10}.json`; `(sic, sicDescription)`; `time.sleep(0.11)`.
    - `ensure_securities(db, cusips, identity, api_key, refresh="none") -> dict[cusip, dict]`: read cache, enrich missing plus whatever `refresh` asks for ("unknown" redoes Unknown entries, "all" rebuilds every one), write in batches of 400, return full map.
-   - `attach(df, securities) -> DataFrame`: adds `ticker`, `sector`, `symbol` (`ticker` or `"_"+cusip`).
+   - `attach(df, securities, key) -> DataFrame`: adds `ticker`, `sector`, `symbol` (`ticker` or an opaque fallback).
 5. `ingest.py` (CLI only for now): args `--quarters N` (default from config), `--fund CIK`, `--dry-run`, `--refresh {none,unknown,all}`. Flow: funds → fetch → normalize → union CUSIPs → `ensure_securities` → `attach` → concatenate into the base table. Dry run prints per manager and period: row count, total value, top 10 by value with ticker/sector, PUT/CALL counts. Loads `ingest/.env` via `python-dotenv`. Exit non-zero if any manager failed, after processing the rest.
 6. `test_sectors.py` (ETP / None / in-range / out-of-range) and `test_fetch.py` (`normalize` on a 6-row fixture: upper-cases put/call, merges duplicate CUSIP, drops blank CUSIP, ints).
 7. Commit `feat: 13F fetch, normalize, and enrichment`.
@@ -1108,7 +1127,7 @@ Tasks
    6. `filings = concat(state, new)`; `tables = derive_all(filings, funds, cfg)`.
    7. Dry run prints: the window; new-row counts by `event` and by `priority`; top-15 filers by filing count; **unmatched filers whose `investor_name` contains a roster `short` (case-insensitive)** with their `filer_cik`; the 20 newest events as a table. **Writes nothing** — no GCS, no Firestore (unlike `ingest.py`; the parquet is state and must not advance on a dry run).
    8. Real run: `write_state`, then `write_firestore(feed, issuer docs for touched symbols, investor docs for touched CIKs)`; `--rebuild` passes `None` filters. Print the write count. Exit 1 if `failed > 0`, else 0.
-3. `ingest/test_ownership_store.py`: builders on `derive_all` of the CSV fixture — feed events newest first and ≤ `recent_events`; issuer doc keyed `quote("_" + cusip, safe="")` for an unresolved symbol; `only_symbols` filters; the Elliott-alias investor doc has `isRoster`, `isActivist`, `short == "Elliott"`; every doc survives `json.dumps` after `_clean` (no NaN).
+3. `ingest/test_ownership_store.py`: builders on `derive_all` of the CSV fixture — feed events newest first and ≤ `recent_events`; issuer doc keyed `quote(symbol, safe="")` for an unresolved symbol; `only_symbols` filters; the Elliott-alias investor doc has `isRoster`, `isActivist`, `short == "Elliott"`; every doc survives `json.dumps` after `_clean` (no NaN).
 4. `ruff format .`, `ruff check .`, `pytest`; then `python ownership.py --dry-run --since 2026-08-25` (network, no writes).
 5. Commit 8.2-8.4 together: `feat: 13D/13G ownership pipeline`.
 

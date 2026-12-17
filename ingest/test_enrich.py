@@ -284,7 +284,7 @@ def test_a_ticker_rename_keeps_one_continuous_position_and_share_classes_stay_ap
         {"cusip": ["00000G101", "00000G101", "00000G202"], "period": ["2026-03-31", "2026-06-30", "2026-06-30"]}
     )
 
-    out = attach(filed_over_two_quarters, securities)
+    out = attach(filed_over_two_quarters, securities, bytes(32))
 
     assert list(out["symbol"]) == ["GOOGL", "GOOGL", "GOOG"]
     assert out[out["period"] == "2026-06-30"]["symbol"].nunique() == 2

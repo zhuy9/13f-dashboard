@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app'
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check'
 import { getFirestore } from 'firebase/firestore/lite'
 
 const apiKey = import.meta.env.VITE_FIREBASE_API_KEY
@@ -17,5 +18,13 @@ const app = initializeApp({
   projectId,
   appId,
 })
+
+const siteKey = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY?.trim()
+if (siteKey) {
+  initializeAppCheck(app, {
+    provider: new ReCaptchaEnterpriseProvider(siteKey),
+    isTokenAutoRefreshEnabled: true,
+  })
+}
 
 export const db = getFirestore(app)

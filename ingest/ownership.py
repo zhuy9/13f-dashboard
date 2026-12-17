@@ -26,6 +26,7 @@ from pipeline import (
     unseen,
     write_state,
 )
+from public_symbols import migrate_symbols, symbol_key
 from store import read_holder_counts
 
 
@@ -35,14 +36,14 @@ def _ticker_hints(rows: list[dict]) -> dict[str, str]:
 
 
 def _enrich(
-    new_df: pd.DataFrame, rows: list[dict], db, api_key: str | None, persist: bool = True, refresh: str = "none"
+    new_df: pd.DataFrame, rows: list[dict], db, api_key: str | None, key: bytes, persist: bool = True, refresh: str = "none"
 ) -> pd.DataFrame:
     """Some filings (notes, non-standard securities) carry no CUSIP -- give those an
     issuer-scoped fallback symbol instead of routing them through the CUSIP-keyed cache."""
     has_cusip = new_df["cusip"].notna()
     cusips = sorted(new_df.loc[has_cusip, "cusip"].unique())
     securities = ensure_securities(db, cusips, api_key, refresh, _ticker_hints(rows), persist=persist) if cusips else {}
-    resolved = attach(new_df[has_cusip], securities)
+    resolved = attach(new_df[has_cusip], securities, key)
 
     unresolved = new_df[~has_cusip].copy()
     if len(unresolved):
@@ -95,16 +96,19 @@ def main() -> int:
     rows, raw, failed = fetch_rows(unseen(list_filings(funds, start, until), state), cfg)
     print(f"fetched {len(rows)} new filings ({failed} failed)")
 
+    key = symbol_key(db, persist=not args.dry_run)
     new_df = pd.DataFrame(rows, columns=FILING_COLUMNS)
     if len(new_df):
-        new_df = _enrich(new_df, rows, db, os.environ.get("OPENFIGI_API_KEY"), persist=not args.dry_run)
+        new_df = _enrich(new_df, rows, db, os.environ.get("OPENFIGI_API_KEY"), key, persist=not args.dry_run)
 
     filings = extend(state, new_df)
     if args.rebuild and len(filings):
         # The log keeps the ticker, sector and symbol each filing got when it was fetched, and
         # derive groups by that symbol. Re-key it from the cache so a changed ticker (SEC form,
         # a rename) keeps one history; the rewritten log is saved below.
-        filings = _enrich(filings, filings.to_dict("records"), db, os.environ.get("OPENFIGI_API_KEY"), not args.dry_run, "all")
+        filings = _enrich(
+            filings, filings.to_dict("records"), db, os.environ.get("OPENFIGI_API_KEY"), key, not args.dry_run, "all"
+        )
     if not len(filings):
         print("No filings in the window and no prior state; nothing to do.")
         step_summary(f"Ownership {start} .. {until}", ["no filings in the window"])
@@ -113,6 +117,7 @@ def main() -> int:
     # The 13F side of the join: how many tracked managers already held what these filings land on.
     holder_counts = read_holder_counts(db)
 
+    migrated = migrate_symbols(filings, key)
     tables = derive_all(filings, funds, cfg, holder_counts)
     touched = tables["events"][tables["events"]["accession"].isin(set(new_df["accession"]))]
 
@@ -126,8 +131,9 @@ def main() -> int:
     if args.dry_run:
         _print_dry_run(new_df, touched, tables["recent"], funds)
     else:
-        only_symbols = None if args.rebuild else set(touched["symbol"])
-        only_ciks = None if args.rebuild else set(touched["investor_cik"])
+        changed = tables["events"][tables["events"]["accession"].isin(migrated | set(new_df["accession"]))]
+        only_symbols = None if args.rebuild else set(changed["symbol"])
+        only_ciks = None if args.rebuild else set(changed["investor_cik"])
         pages = {
             "ownership_issuers": build_issuer_docs(tables, cfg, only_symbols),
             "ownership_investors": build_investor_docs(tables, funds, cfg, only_ciks),

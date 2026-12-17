@@ -246,7 +246,7 @@ def test_correcting_every_quarter_does_not_fabricate_sector_rotation():
             "kind": ["EQUITY"] * 2,
         }
     )
-    corrected = attach(holdings, {"00000X101": {"ticker": "XYZ", "sector": "Technology"}})
+    corrected = attach(holdings, {"00000X101": {"ticker": "XYZ", "sector": "Technology"}}, bytes(32))
 
     exposure = manager_sector_exposure(corrected, [P1, P2])
     rotation = sector_rotation(exposure, CFG)

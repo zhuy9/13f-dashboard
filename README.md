@@ -239,7 +239,7 @@ You need a Google account and a GitHub account. Some values are **secret**. Neve
 
 1. Go to the Firebase console. Create a project. Turn on **Firestore** (Native mode) and **Hosting**.
 2. In Project settings, add a **Web app**. Copy the `API key`, `project ID`, and `app ID`. These three values are **public**. Put them in `web/.env` and in your GitHub repository **Variables**.
-3. Upgrade the project to the **Blaze** plan. This turns on billing. Normal use stays inside the free tier. Set a budget alert at $5 to be safe. Create a Cloud Storage bucket. Put its name in the `GCS_BUCKET` variable.
+3. Upgrade the project to the **Blaze** plan. This turns on billing. Normal use stays inside the free tier. Set a $5 budget alert. Alerts do not cap spending. Create a Cloud Storage bucket. Put its name in the `GCS_BUCKET` variable.
 4. In Google Cloud IAM, create a service account. Give it the **Firebase Admin** and **Storage Object Admin** roles. Create a JSON key. This key is **secret**. Paste the whole file into a GitHub secret named `FIREBASE_SERVICE_ACCOUNT`. Keep a copy outside the repo for local runs.
 5. Get a free API key from openfigi.com. This is **secret**. Save it as the GitHub secret `OPENFIGI_API_KEY`.
 6. The SEC asks for your name and email on every request. Save `Your Name your@email.com` as the GitHub secret `EDGAR_IDENTITY`. This is **secret** because it is your email.
@@ -315,6 +315,15 @@ From the repository root:
 
 ### 6. Deploy
 
+**Upgrading an existing project with legacy CUSIP symbols:** Publish a full 13F
+ingest first. Check that `meta/latest.datasetId` starts with `v2-`. Then run
+`python ownership.py --rebuild` from `ingest/` and confirm the run completed.
+Only then deploy the rules below. They deny older snapshots and old underscore
+CUSIP issuer URLs, so tabs pinned to old snapshots need a reload. The normal
+snapshot retention policy prunes old datasets. Old ownership issuer documents
+remain in Firestore behind the rules. Preserve the admin-only `private/symbol_key`
+when restoring a backup so both pipelines continue producing the same symbols.
+
 Pushing to `main` builds the site and deploys it to Firebase Hosting. Firestore rules are separate and deploy from the repo root:
 
 ```bash
@@ -322,6 +331,23 @@ npx firebase-tools deploy --only firestore:rules
 ```
 
 There is no sample-data preview: the app reads Firestore directly, so seeing it with data means pointing it at a project that has some. Step 1 against the live project is the closest thing.
+
+Verify rules locally with a fresh demo Firestore emulator and Java 21 or newer.
+
+```bash
+firebase emulators:exec --only firestore --project demo-13f "node scripts/test-firestore-rules.mjs"
+```
+
+### 7. Protect individual reads
+
+Rules deny collection listing. Repeated document reads can still incur charges.
+[Register the web app for Firebase App Check](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider)
+with a reCAPTCHA Enterprise website key for your hosting domains. Set the public
+GitHub Actions variable `VITE_RECAPTCHA_ENTERPRISE_SITE_KEY` and redeploy Hosting.
+Check that legitimate reads appear as verified in App Check metrics before
+[enabling Firestore enforcement](https://firebase.google.com/docs/app-check/enable-enforcement).
+After enforcement, local development needs a registered test environment or a
+separate Firebase project. App Check reduces abuse but does not cap billing.
 
 ## Add a manager
 

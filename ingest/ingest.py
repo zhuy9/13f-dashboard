@@ -24,6 +24,7 @@ from fetch import (
     resolve_amendments,
 )
 from pipeline import HERE, counts_line, edgar_login, init_firestore, load_config, load_funds, step_summary
+from public_symbols import symbol_key
 from store import _clean, prune_datasets, write_firestore, write_gcs
 
 
@@ -210,9 +211,10 @@ def main() -> int:
         else {}
     )
 
+    key = symbol_key(db, persist=not args.dry_run)
     enriched_frames = []
     for fund, base in base_by_fund:
-        enriched = attach(base, securities)
+        enriched = attach(base, securities, key)
         enriched_frames.append(enriched)
         if args.dry_run:
             print_dry_run_summary(fund["short"], enriched)

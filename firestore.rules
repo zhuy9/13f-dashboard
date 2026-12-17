@@ -1,13 +1,25 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Public read for exactly what web/src/data.ts fetches. Anything else -- notably the
-    // CUSIP-keyed securities/ cache, whose CUSIPs are not ours to redistribute -- is
-    // ingest-only: the admin SDK bypasses these rules. No client writes anywhere.
-    match /{coll}/{rest=**} {
-      allow read: if coll in ['meta', 'datasets', 'ownership', 'ownership_issuers',
-                              'ownership_investors', 'insider', 'insider_issuers', 'insider_people',
-                              'quarterly'];
+    // Only single-document reads used by web/src/data.ts. No lists or client writes.
+    // The Admin SDK alone reads securities/, private/ and dataset holder counts.
+    match /meta/latest {
+      allow get: if true;
+    }
+    match /datasets/{snapshot}/{collection}/{id} {
+      // Older snapshots can contain raw CUSIP fallback symbols.
+      allow get: if snapshot.matches('v2-[a-f0-9]{32}') &&
+        ((collection == 'meta' && id == 'symbols') ||
+         collection in ['managers', 'manager_quarters', 'stocks', 'stock_quarters', 'signals']);
+    }
+    match /ownership_issuers/{symbol} {
+      allow get: if !symbol.matches('_.*') || symbol.matches('_SEC[A-F0-9]{24}') ||
+        symbol.matches('_ISSUER[0-9-]{10,20}');
+    }
+    match /{collection}/{id} {
+      allow get: if (collection == 'ownership' && id == 'feed') ||
+        (collection == 'insider' && id in ['feed', 'clusters']) ||
+        collection in ['ownership_investors', 'insider_issuers', 'insider_people', 'quarterly'];
     }
   }
 }

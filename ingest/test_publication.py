@@ -39,6 +39,7 @@ def test_failed_snapshot_keeps_pointer_and_retry_matches_clean_run(monkeypatch):
 
     store.write_firestore(db, tables, HOLDING_FUNDS, tables["periods"])
     retry_id = db.docs["meta/latest"]["datasetId"]
+    assert retry_id.startswith("v2-")
     clean = Db()
     clean.commits = 100
     store.write_firestore(clean, tables, HOLDING_FUNDS, tables["periods"])
@@ -62,6 +63,7 @@ def test_ownership_checkpoint_waits_for_publication_and_retry_repairs_pages(monk
         return 1 + sum(len(docs) for docs in pages.values())
 
     replacements = {
+        "symbol_key": lambda db, persist: bytes(32),
         "edgar_login": lambda: "fixture",
         "gcs_bucket": lambda pipeline: object(),
         "load_config": lambda: {"ownership": {**CFG, "refetch_overlap_days": 3}},

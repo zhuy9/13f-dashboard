@@ -6,9 +6,12 @@ from urllib.parse import quote
 import pandas as pd
 import pytest
 
+from enrich import attach
 from ownership_derive import derive_all
 from ownership_store import build_feed, build_investor_docs, build_issuer_docs, headline_counts
+from public_symbols import fallback_symbol
 
+AAA = fallback_symbol("AAA000000", bytes(32))
 FIXTURE = Path(__file__).parent / "fixtures" / "ownership_small.csv"
 
 FUNDS = [
@@ -30,10 +33,7 @@ STR_COLS = {"accession": str, "filer_cik": str, "reporting_ciks": str, "issuer_c
 @pytest.fixture
 def tables() -> dict:
     filings = pd.read_csv(FIXTURE, dtype=STR_COLS)
-    # None of the fixture's dummy CUSIPs resolve to a real ticker -- mirrors enrich.attach's
-    # "_"+cusip fallback so build_issuer_docs has something to key by.
-    filings["symbol"] = "_" + filings["cusip"]
-    filings["sector"] = "Unknown"
+    filings = attach(filings, {}, bytes(32))
     return derive_all(filings, FUNDS, CFG)
 
 
@@ -46,14 +46,14 @@ def test_feed_events_newest_first_and_capped(tables):
 
 def test_issuer_doc_keyed_by_unresolved_symbol(tables):
     docs = build_issuer_docs(tables, CFG)
-    key = quote("_AAA000000", safe="")
+    key = quote(AAA, safe="")
     assert key in docs
-    assert docs[key]["symbol"] == "_AAA000000"
+    assert docs[key]["symbol"] == AAA
 
 
 def test_issuer_docs_only_symbols_filters(tables):
-    docs = build_issuer_docs(tables, CFG, only_symbols={"_AAA000000"})
-    assert set(docs) == {"_AAA000000"}
+    docs = build_issuer_docs(tables, CFG, only_symbols={AAA})
+    assert set(docs) == {AAA}
 
 
 def test_investor_docs_only_ciks_filters(tables):
@@ -107,7 +107,7 @@ def test_headline_counts_cover_the_whole_population_not_the_truncated_feed(table
     cap was invisible, so a count labelled "New 13Ds" quietly meant "New 13Ds among the last
     300 events". Here the cap is 1 and the totals must not move."""
     tight = {**CFG, "recent_events": 1}
-    filings = pd.read_csv(FIXTURE, dtype=STR_COLS).assign(symbol=lambda d: "_" + d["cusip"], sector="Unknown")
+    filings = attach(pd.read_csv(FIXTURE, dtype=STR_COLS), {}, bytes(32))
 
     feed = build_feed(derive_all(filings, FUNDS, tight), tight)
     full = headline_counts(tables["events"], CFG["start_date"])
@@ -129,12 +129,11 @@ def test_every_headline_count_states_its_window_and_scope(tables):
 def test_a_missing_issuer_or_investor_field_publishes_null_not_nan():
     """pandas 3 stores a None in a string column as NaN, which Firestore writes as a number."""
     filings = pd.read_csv(FIXTURE, dtype=STR_COLS)
-    filings["symbol"] = "_" + filings["cusip"]
-    filings["sector"] = "Unknown"
+    filings = attach(filings, {}, bytes(32))
     filings = filings.astype(object)
     filings.loc[filings["cusip"] == "AAA000000", ["issuer_cik", "issuer_name"]] = None  # others stay strings
     filings.loc[filings["investor_name"] == "Filer A", "investor_name"] = None
     tables = derive_all(pd.DataFrame(filings.to_dict("records")), FUNDS, CFG)
-    doc = build_issuer_docs(tables, CFG)["_AAA000000"]
+    doc = build_issuer_docs(tables, CFG)[AAA]
     assert doc["issuerCik"] is None and doc["issuerName"] is None
     assert build_investor_docs(tables, FUNDS, CFG)["9999999999"]["name"] is None

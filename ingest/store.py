@@ -303,7 +303,7 @@ def read_holder_counts(db) -> Optional[dict[str, int]]:
 
 def write_firestore(db, tables: dict, funds: list[dict], periods: list[str]) -> str:
     """Publish a complete snapshot, then atomically switch the reader's pointer. Returns its id."""
-    dataset_id = uuid4().hex
+    dataset_id = "v2-" + uuid4().hex
     owned = {
         "managers": _build_manager_docs(tables, funds),
         "manager_quarters": _build_manager_quarter_docs(tables, funds),

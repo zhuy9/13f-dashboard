@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ import pandas as pd
 import pytest
 
 from derive import derive_all
+from enrich import attach
 from store import (
     _build_manager_quarter_docs,
     _build_meta,
@@ -236,3 +238,14 @@ def test_prune_never_deletes_the_snapshot_readers_point_at():
     db = _DatasetsDb({"current": None, "old": 5})
 
     assert prune_datasets(db, "current", keep=1) == ["old"]
+
+
+def test_unresolved_holdings_never_publish_cusips_in_paths_or_fields():
+    rows = pd.read_csv(FIXTURE, dtype={"cik": str})
+    tables = derive_all(attach(rows, {}, bytes(32)), FUNDS, CFG)
+    db = _FakeDb({})
+    dataset = write_firestore(db, tables, FUNDS, tables["periods"])
+    assert any(path.startswith(f"datasets/{dataset}/stocks/_SEC") for path in db.written)
+    published_data = json.dumps(db.written, default=str)
+    for cusip in rows["cusip"].unique():
+        assert cusip not in published_data

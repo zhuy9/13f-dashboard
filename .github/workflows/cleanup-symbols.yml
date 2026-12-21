@@ -3,6 +3,11 @@ name: Review legacy issuer pages
 on:
   workflow_dispatch:
     inputs:
+      deploy_rules:
+        description: Publish Firestore rules after a clean verification
+        required: true
+        type: boolean
+        default: false
       apply:
         description: Delete verified obsolete pages after reviewing a preview
         required: true
@@ -31,10 +36,20 @@ jobs:
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
           GCS_BUCKET: ${{ vars.GCS_BUCKET }}
+          DEPLOY_RULES: ${{ inputs.deploy_rules }}
           APPLY: ${{ inputs.apply }}
         run: |
           python cleanup_symbols.py
           if [ "$APPLY" = true ]; then
             python cleanup_symbols.py --apply
-            python cleanup_symbols.py
           fi
+          if [ "$APPLY" = true ] || [ "$DEPLOY_RULES" = true ]; then
+            python cleanup_symbols.py --verify
+          fi
+
+      - name: Publish verified Firestore rules
+        if: inputs.deploy_rules
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: python scripts/publish_rules.py

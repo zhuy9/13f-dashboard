@@ -35,6 +35,7 @@ def replacements(doc: dict, history: dict[str, tuple[str, str]]) -> set[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="delete verified obsolete issuer pages")
+    parser.add_argument("--verify", action="store_true", help="fail if cleanup is incomplete")
     args = parser.parse_args()
     load_dotenv(HERE / ".env")
     db = init_firestore()
@@ -44,6 +45,8 @@ def main() -> int:
     if log is None or log.empty:
         raise SystemExit("Missing ownership history.")
     history = {r.accession: (r.cusip, r.symbol) for r in log.dropna(subset=["cusip"]).itertuples()}
+    if any(s in (c, "_" + c) for c, s in history.values()):
+        raise SystemExit("Rebuild ownership first.")
     known = {ref.id for ref in db.collection("securities").list_documents()}
     known.update(c for c, _ in history.values())
     affected = [s.id for s in db.collection("quarterly").stream() if contains_identifier(s.to_dict(), known)]
@@ -73,7 +76,7 @@ def main() -> int:
         for snap in pending:
             snap.reference.delete(option=db.write_option(last_update_time=snap.update_time))
         print(f"Deleted {len(pending)} obsolete pages.")
-    return int(skipped > 0)
+    return int(skipped > 0 or (args.verify and bool(pending)))
 
 
 if __name__ == "__main__":

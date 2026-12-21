@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { getManagerQuarter, getStockQuarter } from '@/data'
-import { reconcile, type Watched, type WatchKind, type WatchState } from '@/watchlist'
+import { reconcile, retiredSymbol, type Watched, type WatchKind, type WatchState } from '@/watchlist'
 import type { Meta } from '@/types'
 
 const key = 'consensus-watchlist-v1'
@@ -41,7 +41,10 @@ export async function readReport(kind: WatchKind, id: string, label: string, met
     rows: rows.map(r => JSON.stringify(Object.fromEntries(Object.entries(r).sort(([a], [b]) => a.localeCompare(b))))).sort() })
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
   const fingerprint = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
-  return { kind, id, label, report: { period, methodologyVersion: meta.methodologyVersion, fingerprint, summary, sources } }
+  const opaqueSymbols = meta.datasetId.startsWith('v2-')
+    ? 'positions' in data && data.positions.some(p => p.symbol.startsWith('_SEC'))
+    : undefined
+  return { kind, id, label, report: { opaqueSymbols, period, methodologyVersion: meta.methodologyVersion, fingerprint, summary, sources } }
 }
 
 function subscribe(listener: () => void) {
@@ -61,7 +64,8 @@ export function useWatchlist() {
       update({ ...current, items: current.items.filter(i => i.kind !== kind || i.id !== id) })
     },
     async check(meta: Meta) {
-      const results = await Promise.allSettled(current.items.map(i => readReport(i.kind, i.id, i.label, meta)))
+      const active = current.items.filter(i => i.kind !== 'stock' || !retiredSymbol(i.id, meta.datasetId))
+      const results = await Promise.allSettled(active.map(i => readReport(i.kind, i.id, i.label, meta)))
       const reports = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])
       update(reconcile(current, reports))
       if (results.some(r => r.status === 'rejected')) throw new Error('Some reports could not be checked. Their saved baselines are unchanged.')

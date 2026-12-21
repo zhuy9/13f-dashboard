@@ -5,13 +5,14 @@ import { ColorBadge } from '@/components/ColorBadge'
 import { Button } from '@/components/ui/button'
 import { useMeta } from '@/context/MetaContext'
 import { useWatchlist } from '@/hooks/useWatchlist'
-import { eventId, type WatchEvent } from '@/watchlist'
+import { eventId, retiredSymbol, type WatchEvent } from '@/watchlist'
 import { CALL_COLOR, NEUTRAL_COLOR, quarterLabel, STATUS_COLORS } from '@/format'
 
 // A revision to a quarter already published is a different thing from a new quarter, and a
 // recalculation is a change in our arithmetic rather than in anyone's holdings. Colour says
 // which before the text does.
 const CHANGE_COLORS: Record<WatchEvent['change'], string> = {
+  'Security identifiers updated': NEUTRAL_COLOR,
   'New quarterly report': STATUS_COLORS.NEW,
   'Revised quarterly report': STATUS_COLORS.TRIMMED,
   'Methodology recalculation': NEUTRAL_COLOR,
@@ -70,12 +71,14 @@ export function WatchlistPage() {
             {state.items.map((i) => (
               <li key={`${i.kind}:${i.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-2">
                 <ColorBadge color={i.kind === 'stock' ? CALL_COLOR : NEUTRAL_COLOR} label={i.kind === 'stock' ? 'Stock' : 'Manager'} />
-                <Link
+                {i.kind === 'stock' && retiredSymbol(i.id, meta?.datasetId) ? (
+                  <span>Old stock ID. Remove this entry, then search by company name and add it again.</span>
+                ) : <Link
                   className="font-medium text-call hover:underline"
                   to={`/${i.kind}/${encodeURIComponent(i.id)}?period=${i.report.period}`}
                 >
                   {i.label}
-                </Link>
+                </Link>}
                 <span className="font-tabular text-sm text-ink-muted">{quarterLabel(i.report.period)}</span>
                 <span className="ml-auto truncate text-sm text-ink-muted">{i.report.summary}</span>
                 <Button

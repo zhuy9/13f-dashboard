@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/data', () => mocks)
 
 const PERIOD = '2026-06-30'
-const meta = { latestPeriod: PERIOD, methodologyVersion: 2 } as Meta
+const meta = { datasetId: 'v2-test', latestPeriod: PERIOD, methodologyVersion: 2 } as Meta
 const quarter = {
   period: PERIOD,
   newCount: 1,

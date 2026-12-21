@@ -318,10 +318,21 @@ From the repository root:
 **Upgrading an existing project with legacy CUSIP symbols:** Publish a full 13F
 ingest first. Check that `meta/latest.datasetId` starts with `v2-`. Then run
 `python ownership.py --rebuild` from `ingest/` and confirm the run completed.
+Run `python cleanup_symbols.py` from `ingest/` to preview obsolete issuer pages
+and check archived issues for known identifiers. This reads the private cache,
+ownership log, issuer IDs and quarterly documents and can incur read charges.
+Review flagged periods and rebuild affected issues with
+`python quarterly.py --period YYYY-MM-DD` from migrated data where available.
+Review ambiguous matches manually. With publishers idle, use
+`python cleanup_symbols.py --apply` to delete verified obsolete pages and
+repeat the preview to confirm zero remaining matches.
+
 Only then deploy the rules below. They deny older snapshots and old underscore
 CUSIP issuer URLs, so tabs pinned to old snapshots need a reload. The normal
-snapshot retention policy prunes old datasets. Old ownership issuer documents
-remain in Firestore behind the rules. Preserve the admin-only `private/symbol_key`
+snapshot retention policy prunes old datasets. Old stock links expire. Remove affected watchlist entries and
+search by issuer name to add them again. A manager's first same-quarter comparison
+may show “Security identifiers updated” when counts and sources match. Check the
+report for simultaneous corrections because only the previous digest is saved. Preserve the admin-only `private/symbol_key`
 when restoring a backup so both pipelines continue producing the same symbols.
 
 Pushing to `main` builds the site and deploys it to Firebase Hosting. Firestore rules are separate and deploy from the repo root:

@@ -19,6 +19,7 @@ import { getInsiderIssuer, getOwnershipIssuer, getStock, getStockQuarter } from 
 import { pct, quarterLabel } from '@/format'
 import { useAsyncData } from '@/hooks/useAsyncData'
 import { usePeriodParam } from '@/hooks/useSearchParam'
+import { retiredSymbol } from '@/watchlist'
 import { isUnresolvedSymbol } from '@/ownership'
 
 const ActivityTimeline = lazy(() => import('@/components/stock/ActivityTimeline').then((m) => ({ default: m.ActivityTimeline })))
@@ -27,6 +28,16 @@ const TrendCharts = lazy(() => import('@/components/stock/TrendCharts').then((m)
 export function StockPage() {
   const { symbol: rawSymbol = '' } = useParams<{ symbol: string }>()
   const symbol = decodeURIComponent(rawSymbol)
+  const { meta, loading, error } = useMeta()
+  if (loading) return <LoadingState />
+  if (error) return <ErrorState message={error} />
+  if (retiredSymbol(symbol, meta?.datasetId)) {
+    return <EmptyState message="This stock link has expired. Search by company name to find the current report." />
+  }
+  return <StockReport symbol={symbol} />
+}
+
+function StockReport({ symbol }: { symbol: string }) {
   const { meta } = useMeta()
   const [period, setPeriod] = usePeriodParam(meta?.latestPeriod)
   const quarterState = useAsyncData(() => period ? getStockQuarter(symbol, period) : Promise.resolve(null), [symbol, period])

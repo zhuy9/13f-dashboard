@@ -1,4 +1,4 @@
-edgartools==5.62.0
+edgartools==6.7.0
 pandas==3.1.2
 pyarrow==26.0.1
 requests==2.34.2

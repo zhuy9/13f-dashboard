@@ -561,6 +561,11 @@ or `ingest/requirements-tools.txt`. Local `requirements.txt` includes both.
 From the repo root, rerun the uv commands in the headers of
 `ingest/requirements-linux.lock` then `ingest/tools-linux.lock` (uv is only
 used to regenerate locks). Use `--upgrade-package NAME` for a transitive update.
+edgartools 6.7.0 brings in anyascii for transliteration and httpx2/httpcore2 for
+SEC requests. The runtime lock no longer needs orjson. For new Schedule 13D/G
+rows, absent aggregate shares or percentages remain null and reported zeros
+remain zero. Existing log rows keep their original values because distinguishing
+historical missing values from reported zeros requires the source XML.
 Review changed versions and hashes before committing both locks with the pins.
 CI installs the locks alongside the direct pins so conflicting versions fail.
 

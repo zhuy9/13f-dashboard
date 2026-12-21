@@ -70,3 +70,17 @@ def test_parse_filing_no_reporting_persons_gives_null_pct():
     assert row["shares"] is None
     # No reporting person carries the filer's CIK either, so identity falls back to the header.
     assert row["filer_cik"] == "0001791786"
+
+
+def test_absent_ownership_totals_are_distinct_from_reported_zero():
+    for xml, form, shares, pct in [
+        (XML_13D, "SCHEDULE 13D/A", "aggregateAmountOwned", "percentOfClass"),
+        (XML_13G, "SCHEDULE 13G", "reportingPersonBeneficiallyOwnedAggregateNumberOfShares", "classPercent"),
+    ]:
+        original = parse_filing(xml, form, "ACC", "2026-06-30", "Issuer", CFG)
+        for tag, field, other in [(shares, "shares", "pct"), (pct, "pct", "shares")]:
+            for replacement, expected in [("", None), (f"<{tag}>0</{tag}>", 0)]:
+                changed = re.sub(f"<{tag}>[^<]*</{tag}>", replacement, xml)
+                row = parse_filing(changed, form, "ACC", "2026-06-30", "Issuer", CFG)
+                assert row[field] == expected
+                assert row[other] == original[other]

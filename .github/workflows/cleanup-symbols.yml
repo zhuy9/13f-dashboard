@@ -1,0 +1,40 @@
+name: Review legacy issuer pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete verified obsolete pages after reviewing a preview
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: ownership
+
+jobs:
+  cleanup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ingest
+        with:
+          service-account: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Check archives and legacy issuer pages
+        working-directory: ingest
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+          GCS_BUCKET: ${{ vars.GCS_BUCKET }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          python cleanup_symbols.py
+          if [ "$APPLY" = true ]; then
+            python cleanup_symbols.py --apply
+            python cleanup_symbols.py
+          fi

@@ -50,7 +50,8 @@ def _first_buy_in_window(trades: pd.DataFrame, cfg: dict) -> pd.Series:
 
     keys = ["owner_cik", "issuer_cik"]
     day = "transaction_date"
-    buys = trades.loc[trades["kind"].eq("BUY"), [*keys, day]].dropna()
+    # Use row positions so concatenated logs can retain duplicate index labels.
+    buys = trades[[*keys, day]].reset_index(drop=True).loc[trades["kind"].eq("BUY").to_numpy()].dropna()
     if buys.empty:
         return out
     # Same-day purchases share the previous distinct day. If that day is
@@ -62,7 +63,7 @@ def _first_buy_in_window(trades: pd.DataFrame, cfg: dict) -> pd.Series:
     flags.loc[start >= start_date] = True
     flags.loc[previous >= start] = False
     flags.index = pd.MultiIndex.from_frame(days)
-    out.loc[buys.index] = flags.reindex(pd.MultiIndex.from_frame(buys)).to_numpy()
+    out.iloc[buys.index] = flags.reindex(pd.MultiIndex.from_frame(buys)).to_numpy()
     return out
 
 
@@ -236,7 +237,8 @@ def people(trades: pd.DataFrame) -> pd.DataFrame:
     keys = ["owner_cik", "issuer_cik"]
     buys = trades["is_open_market"] & trades["code"].eq("P")
     sells = trades["is_open_market"] & trades["code"].eq("S")
-    values = trades[[*keys, "transaction_date"]].assign(
+    values = trades[keys].assign(
+        transaction_date=pd.to_datetime(trades["transaction_date"]),
         buys=buys,
         sells=sells,
         bought=trades["shares"].where(buys, 0),
@@ -245,7 +247,6 @@ def people(trades: pd.DataFrame) -> pd.DataFrame:
     groups = values.groupby(keys)
     totals = groups[["buys", "sells", "bought", "sold"]].sum()
     totals["net_shares"] = totals.pop("bought") - totals.pop("sold")
-    values["transaction_date"] = pd.to_datetime(values["transaction_date"])
     totals["last_trade_at"] = groups["transaction_date"].max().dt.strftime("%Y-%m-%d")
     # Keep the entire last row, including missing fields (groupby.last skips nulls).
     meta = trades[[*keys, "owner_name", "issuer_name", "symbol", "role"]].drop_duplicates(keys, keep="last")

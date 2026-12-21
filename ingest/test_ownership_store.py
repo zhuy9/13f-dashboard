@@ -137,3 +137,11 @@ def test_a_missing_issuer_or_investor_field_publishes_null_not_nan():
     doc = build_issuer_docs(tables, CFG)[AAA]
     assert doc["issuerCik"] is None and doc["issuerName"] is None
     assert build_investor_docs(tables, FUNDS, CFG)["9999999999"]["name"] is None
+
+
+def test_incremental_investors_match_rebuild(tables: dict) -> None:
+    full = build_investor_docs(tables, FUNDS, CFG)
+    assert len(full) > 1
+    for cik, doc in full.items():
+        assert build_investor_docs(tables, FUNDS, CFG, only_ciks={cik, "unknown"}) == {cik: doc}
+    assert build_investor_docs(tables, FUNDS, CFG, only_ciks=set()) == {}

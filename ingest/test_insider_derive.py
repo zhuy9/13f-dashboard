@@ -1,4 +1,5 @@
 from pathlib import Path
+from random import Random
 
 import pandas as pd
 import pytest
@@ -179,3 +180,34 @@ def test_same_day_buys_share_previous_distinct_day(transactions: pd.DataFrame) -
     result = trades(log, CFG, {})
     assert result["first_buy_in_window"].tolist() == [False, None, None, True, False]
     assert people(result).iloc[0]["last_trade_at"] == "2027-09-02"
+
+
+def test_interleaved_buy_windows_with_duplicate_indexes(transactions: pd.DataFrame) -> None:
+    log = pd.concat([transactions.iloc[:1]] * 7)
+    log["accession"] = list("ABCDEFG")
+    log["owner_cik"] = list("ABAABAA")
+    log["issuer_cik"] = list("XXYXXXX")
+    log["transaction_date"] = ["2026-09-01", "2026-09-01", "2026-09-01", None, "2026-09-02", "2025-09-01", "2026-09-01"]
+    result = trades(log, CFG, {})
+    assert result.index.equals(log.index)
+    assert result["first_buy_in_window"].tolist() == [False, True, True, None, False, None, False]
+
+
+def test_buy_history_matches_direct_window_scan(transactions: pd.DataFrame) -> None:
+    rng = Random(42)
+    log = transactions.sample(n=200, replace=True, random_state=42).reset_index(drop=True)
+    log["transaction_date"] = pd.Timestamp(CFG["start_date"]) + pd.to_timedelta(
+        [rng.randrange(1200) for _ in log.index], unit="D"
+    )
+    log["code"] = rng.choices(["P", "P", "S"], k=len(log))
+    expected = []
+    buys = log.loc[log["code"] == "P"]
+    for row in log.itertuples():
+        if row.code != "P":
+            expected.append(None)
+            continue
+        start = row.transaction_date - pd.Timedelta(days=CFG["first_buy_lookback_days"])
+        prior = buys.loc[(buys.owner_cik == row.owner_cik) & (buys.issuer_cik == row.issuer_cik), "transaction_date"]
+        covered = True if start >= pd.Timestamp(CFG["start_date"]) else None
+        expected.append(False if prior.between(start, row.transaction_date, inclusive="left").any() else covered)
+    assert trades(log, CFG, {})["first_buy_in_window"].tolist() == expected

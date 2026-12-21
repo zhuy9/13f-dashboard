@@ -239,3 +239,18 @@ closes. There's no reason to keep a server running, and no reason to compute
 anything while a visitor is looking at the page — so the expensive work
 (downloading, cleaning, and computing) happens once, on a schedule, and the
 website just reads the answer.
+
+### Offline Form 4 benchmark
+
+From `ingest`, run `python bench_insider.py` with the ingest dependencies installed
+and commit `b74f535` available locally. The script extracts the pre-refactor modules
+with `git show` into a temporary directory and runs each version in a separate
+interpreter. Both use the current fixture and insider configuration. It checks
+the complete trade and people tables and one capped owner document for equality
+before reporting median wall times over five runs after warm-up.
+
+The seeded 10,000-row stress test mixes two owners with 4,000 and 2,000 buys
+with 4,000 transactions spread across occasional filers. It also compares
+Snappy and Zstandard in-memory Parquet sizes and read/write times, checking
+both round trips. These synthetic results do not estimate production traffic,
+cloud latency, or the distribution of actual filing histories.

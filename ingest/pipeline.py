@@ -119,7 +119,7 @@ def write_state(bucket, blob_name: str, raw_prefix: str, log: pd.DataFrame, raw_
         except Exception:
             logger.exception("GCS upload failed: %s%s.xml", raw_prefix, accession)
     buf = io.BytesIO()
-    log.to_parquet(buf, index=False)
+    log.to_parquet(buf, index=False, compression="zstd")
     bucket.blob(blob_name).upload_from_string(buf.getvalue(), content_type="application/octet-stream")
 
 
@@ -175,10 +175,13 @@ def publish(db, collections: dict[str, dict[str, dict]], feed_path: str, feed: d
     return len(writes) + 1
 
 
+def selected_rows(log: pd.DataFrame, key: str, only: Optional[set]) -> pd.DataFrame:
+    """Restrict daily updates before sorting or materializing groups. None rebuilds all."""
+    return log if only is None else log.loc[log[key].isin(only)]
+
+
 def newest_first(log: pd.DataFrame, key: str, only: Optional[set] = None):
     """(value, its rows newest filing first) for each distinct `key`, or each one in `only`.
     One sort and one groupby, not a full-table filter per value: a --rebuild spans thousands."""
-    ordered = log.sort_values(["filed_at", "accession"], ascending=False, kind="stable")
-    for value, rows in ordered.groupby(key, sort=False):
-        if only is None or value in only:
-            yield value, rows
+    ordered = selected_rows(log, key, only).sort_values(["filed_at", "accession"], ascending=False, kind="stable")
+    yield from ordered.groupby(key, sort=False)

@@ -48,17 +48,21 @@ def _first_buy_in_window(trades: pd.DataFrame, cfg: dict) -> pd.Series:
     start_date = pd.Timestamp(cfg["start_date"])
     out = pd.Series([None] * len(trades), index=trades.index, dtype="object")
 
-    buys = trades[trades["kind"] == "BUY"]
-    for (owner_cik, issuer_cik), group in buys.groupby(["owner_cik", "issuer_cik"]):
-        dates = group["transaction_date"]
-        for idx, date in dates.items():
-            window_start = date - lookback
-            earlier = dates[(dates < date) & (dates >= window_start)]
-            if len(earlier):
-                out[idx] = False
-            elif window_start >= start_date:
-                out[idx] = True
-            # else: coverage doesn't reach back far enough -- stays None
+    keys = ["owner_cik", "issuer_cik"]
+    day = "transaction_date"
+    buys = trades.loc[trades["kind"].eq("BUY"), [*keys, day]].dropna()
+    if buys.empty:
+        return out
+    # Same-day purchases share the previous distinct day. If that day is
+    # outside the window, every older purchase is outside it too.
+    days = buys.drop_duplicates().sort_values(day)
+    previous = days.groupby(keys, sort=False)[day].shift()
+    start = days[day] - lookback
+    flags = pd.Series([None] * len(days), index=days.index, dtype=object)
+    flags.loc[start >= start_date] = True
+    flags.loc[previous >= start] = False
+    flags.index = pd.MultiIndex.from_frame(days)
+    out.loc[buys.index] = flags.reindex(pd.MultiIndex.from_frame(buys)).to_numpy()
     return out
 
 
@@ -227,27 +231,25 @@ def vs_13f(trades: pd.DataFrame, clusters: pd.DataFrame, cfg: dict) -> pd.DataFr
 def people(trades: pd.DataFrame) -> pd.DataFrame:
     """One row per (owner, issuer): role, buy/sell counts and net shares -- projected/grouped
     into `insider_issuers`/`insider_people` docs at the store layer."""
-    rows = []
-    for (owner_cik, issuer_cik), group in trades.groupby(["owner_cik", "issuer_cik"]):
-        meta = group.iloc[-1]
-        market = group[group["is_open_market"]]
-        buys = market[market["code"] == "P"]
-        sells = market[market["code"] == "S"]
-        rows.append(
-            {
-                "owner_cik": owner_cik,
-                "owner_name": meta["owner_name"],
-                "issuer_cik": issuer_cik,
-                "issuer_name": meta["issuer_name"],
-                "symbol": meta["symbol"],
-                "role": meta["role"],
-                "buys": len(buys),
-                "sells": len(sells),
-                "net_shares": buys["shares"].sum() - sells["shares"].sum(),
-                "last_trade_at": group["transaction_date"].max(),
-            }
-        )
-    return pd.DataFrame(rows, columns=PEOPLE_COLS)
+    if trades.empty:
+        return pd.DataFrame(columns=PEOPLE_COLS)
+    keys = ["owner_cik", "issuer_cik"]
+    buys = trades["is_open_market"] & trades["code"].eq("P")
+    sells = trades["is_open_market"] & trades["code"].eq("S")
+    values = trades[[*keys, "transaction_date"]].assign(
+        buys=buys,
+        sells=sells,
+        bought=trades["shares"].where(buys, 0),
+        sold=trades["shares"].where(sells, 0),
+    )
+    groups = values.groupby(keys)
+    totals = groups[["buys", "sells", "bought", "sold"]].sum()
+    totals["net_shares"] = totals.pop("bought") - totals.pop("sold")
+    values["transaction_date"] = pd.to_datetime(values["transaction_date"])
+    totals["last_trade_at"] = groups["transaction_date"].max().dt.strftime("%Y-%m-%d")
+    # Keep the entire last row, including missing fields (groupby.last skips nulls).
+    meta = trades[[*keys, "owner_name", "issuer_name", "symbol", "role"]].drop_duplicates(keys, keep="last")
+    return totals.join(meta.set_index(keys)).reset_index()[PEOPLE_COLS]
 
 
 def recent(trades: pd.DataFrame, n: int) -> pd.DataFrame:

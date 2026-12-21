@@ -65,7 +65,7 @@ def write_gcs(bucket, raw_by_filing: dict, tables: dict) -> None:
         for period, period_df in df.groupby("period"):
             try:
                 buf = io.BytesIO()
-                period_df.to_parquet(buf, index=False)
+                period_df.to_parquet(buf, index=False, compression="zstd")
                 bucket.blob(f"parquet/{name}/{period}.parquet").upload_from_string(
                     buf.getvalue(), content_type="application/octet-stream"
                 )

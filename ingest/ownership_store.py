@@ -6,7 +6,7 @@ from typing import Optional
 import pandas as pd
 from firebase_admin import firestore
 
-from pipeline import newest_first
+from pipeline import newest_first, selected_rows
 from store import _clean, records
 
 STATE_BLOB = "parquet/ownership_filings.parquet"
@@ -74,7 +74,7 @@ def build_feed(tables: dict, cfg: dict, now: Optional[date] = None) -> dict:
 
 def build_issuer_docs(tables: dict, cfg: dict, only_symbols: Optional[set] = None) -> dict[str, dict]:
     stakes = tables["stakes"]
-    current = dict(tuple(stakes[stakes["is_current"]].groupby("symbol")))
+    current = dict(tuple(selected_rows(stakes[stakes["is_current"]], "symbol", only_symbols).groupby("symbol")))
     docs = {}
     for symbol, events in newest_first(tables["events"], "symbol", only_symbols):
         meta = events.iloc[0]
@@ -91,7 +91,7 @@ def build_issuer_docs(tables: dict, cfg: dict, only_symbols: Optional[set] = Non
 
 def build_investor_docs(tables: dict, funds: list[dict], cfg: dict, only_ciks: Optional[set] = None) -> dict[str, dict]:
     stakes = tables["stakes"]
-    current = dict(tuple(stakes[stakes["is_current"]].groupby("investor_cik")))
+    current = dict(tuple(selected_rows(stakes[stakes["is_current"]], "investor_cik", only_ciks).groupby("investor_cik")))
     name_by_cik = {f["cik"]: f["name"] for f in funds}
     docs = {}
     for cik, events in newest_first(tables["events"], "investor_cik", only_ciks):

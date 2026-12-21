@@ -6,7 +6,7 @@ from typing import Optional
 import pandas as pd
 from firebase_admin import firestore
 
-from pipeline import newest_first
+from pipeline import newest_first, selected_rows
 from store import _clean, records
 
 STATE_BLOB = "parquet/insider_transactions.parquet"
@@ -74,9 +74,9 @@ def build_cluster_doc(tables: dict) -> dict:
 
 
 def build_issuer_docs(tables: dict, cfg: dict, only_symbols: Optional[set] = None) -> dict[str, dict]:
-    summary = dict(tuple(tables["issuer_summary"].groupby("symbol")))
+    summary = dict(tuple(selected_rows(tables["issuer_summary"], "symbol", only_symbols).groupby("symbol")))
     people = tables["people"]
-    people_by_symbol = dict(tuple(people.groupby("symbol")))
+    people_by_symbol = dict(tuple(selected_rows(people, "symbol", only_symbols).groupby("symbol")))
     docs = {}
     one_copy = tables["trades"][tables["trades"]["is_primary"]]
     for symbol, trades in newest_first(one_copy, "symbol", only_symbols):
@@ -95,7 +95,7 @@ def build_issuer_docs(tables: dict, cfg: dict, only_symbols: Optional[set] = Non
 
 def build_people_docs(tables: dict, cfg: dict, only_ciks: Optional[set] = None) -> dict[str, dict]:
     people = tables["people"]
-    people_by_cik = dict(tuple(people.groupby("owner_cik")))
+    people_by_cik = dict(tuple(selected_rows(people, "owner_cik", only_ciks).groupby("owner_cik")))
     docs = {}
     for cik, trades in newest_first(tables["trades"], "owner_cik", only_ciks):
         mine = people_by_cik.get(cik, people.iloc[:0])

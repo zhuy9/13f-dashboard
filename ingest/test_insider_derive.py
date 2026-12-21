@@ -169,3 +169,13 @@ def test_a_filer_group_links_through_a_shared_owner():
     assert t.groupby("owner_cik")["filer_group"].first().to_dict() == {"1": "1", "2": "1", "3": "1", "4": "4"}
     assert issuer_summary(t, CFG).set_index("symbol").loc["JNT", "buyers"] == 2
     assert len(people(t)) == 4  # each owner keeps a person row
+
+
+def test_same_day_buys_share_previous_distinct_day(transactions: pd.DataFrame) -> None:
+    dates = ["2026-09-01", "2025-09-01", "2025-09-01", "2027-09-02", "2026-09-01"]
+    log = pd.concat([transactions.iloc[:1]] * len(dates), ignore_index=True)
+    log["transaction_date"] = dates
+    log["accession"] = list("ABCDE")
+    result = trades(log, CFG, {})
+    assert result["first_buy_in_window"].tolist() == [False, None, None, True, False]
+    assert people(result).iloc[0]["last_trade_at"] == "2027-09-02"
